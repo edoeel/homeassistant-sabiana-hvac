@@ -82,7 +82,7 @@ The integration is registered through `custom_components/sabiana_hvac/manifest.j
 - `iot_class`: `cloud_push` (WebSocket push)
 - `requirements`: `httpx`, `voluptuous`, `httpx-retries`, `python-socketio[asyncio_client]`
 
-Only the `climate` platform is exposed (`PLATFORMS = [Platform.CLIMATE]`).
+The `climate` and `binary_sensor` platforms are exposed (`PLATFORMS = [Platform.BINARY_SENSOR, Platform.CLIMATE]`). The binary sensors `Heating` and `Cooling` (the latter not on the Meltemi) mirror the app's sun and snowflake icons: on while `hvac_action` is `heating` or `cooling`.
 
 ### Config Entry Lifecycle
 
