@@ -96,18 +96,34 @@ class SabianaTokenCoordinator(DataUpdateCoordinator[str]):
         now = datetime.now(UTC)
         token_refresh_margin = timedelta(minutes=5)
 
-        if now >= (self.long_jwt.expire_at - token_refresh_margin):
-            _LOGGER.warning(
-                "Long JWT expired or expiring soon, performing full re-authentication"
-            )
+        long_expire_at = self.long_jwt.expire_at
+        if now >= (long_expire_at - token_refresh_margin):
+            if now >= long_expire_at:
+                _LOGGER.warning(
+                    "Long JWT expired at %s, performing full re-authentication",
+                    long_expire_at.isoformat(),
+                )
+            else:
+                _LOGGER.warning(
+                    "Long JWT expires soon at %s, performing full re-authentication",
+                    long_expire_at.isoformat(),
+                )
             short_jwt, long_jwt = await self._async_reauth()
             self._update_tokens(short_jwt, long_jwt)
             return short_jwt.token
 
         if now >= (self.short_jwt.expire_at - token_refresh_margin):
-            _LOGGER.debug(
-                "Short JWT expired or expiring soon, refreshing using long JWT"
-            )
+            short_expire_at = self.short_jwt.expire_at
+            if now >= short_expire_at:
+                _LOGGER.debug(
+                    "Short JWT expired at %s, refreshing using long JWT",
+                    short_expire_at.isoformat(),
+                )
+            else:
+                _LOGGER.debug(
+                    "Short JWT expires soon at %s, refreshing using long JWT",
+                    short_expire_at.isoformat(),
+                )
             try:
                 new_short_jwt = await api.async_renew_jwt(
                     self.session,
