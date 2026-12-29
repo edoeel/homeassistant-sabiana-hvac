@@ -15,10 +15,8 @@
         "vscode": {
             "extensions": [
                 "charliermarsh.ruff",
-                "github.vscode-pull-request-github",
                 "ms-python.python",
-                "ms-python.vscode-pylance",
-                "ryanluker.vscode-coverage-gutters"
+                "ms-python.vscode-pylance"
             ],
             "settings": {
                 "files.eol": "\n",
