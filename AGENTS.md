@@ -45,7 +45,7 @@ Code is in `custom_components/sabiana_hvac/`:
 - **Commands** use only `POST /devices/cmd` with the full 5-register block at `start: 2304`. Do not add new routes or partial blocks.
 - **A `status: 0` reply only means the cloud accepted the command.** State is confirmed by a later `data` frame.
 - **Flap firmware bug:** choosing "Stop swing" during "Swing" can freeze the flap. See "Limitations" in [README.md](README.md) before touching flap or on/off logic.
-- **Never log secrets** (password, JWTs).
+- **Never log secrets or personal data** (password, JWTs, account email): users paste logs in public issues.
 - Only Carisma Fly units have been tested on real hardware. Do not claim that other models work.
 
 ## Conventions

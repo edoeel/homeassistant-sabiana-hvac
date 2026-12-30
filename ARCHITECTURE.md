@@ -389,7 +389,7 @@ User / automation
 
 ### Logging
 
-Structured logging at `info`, `debug`, `warning`, and `exception` levels across setup, token lifecycle, WebSocket events, decoding, and command dispatch.
+Structured logging at `info`, `debug`, `warning`, and `exception` levels across setup, token lifecycle, WebSocket events, decoding, and command dispatch. The email, the password and the JWTs of the config entry are never logged by the integration.
 
 ---
 
