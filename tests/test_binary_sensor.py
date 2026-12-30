@@ -22,7 +22,7 @@ FRAME_IDLE = build_frame(model="500D", mode=1, fan=4, flags=FLAGS_ON, t1=292)
 def _coordinator(raw: str = FRAME_500D_HEATING) -> Mock:
     coordinator = Mock()
     coordinator.data = {"device1": _cloud_device(lastData=raw)}
-    coordinator.realtime_connected = True
+    coordinator.cloud_available = True
     return coordinator
 
 
@@ -45,10 +45,10 @@ def test_heating_off_when_setpoint_reached() -> None:
     assert SabianaActionBinarySensor(coordinator, device, "heating").is_on is False
 
 
-def test_unavailable_when_realtime_down() -> None:
+def test_unavailable_when_cloud_offline() -> None:
     """Same availability rule as the climate entity."""
     coordinator = _coordinator()
-    coordinator.realtime_connected = False
+    coordinator.cloud_available = False
     sensor = SabianaActionBinarySensor(
         coordinator, coordinator.data["device1"], "heating"
     )

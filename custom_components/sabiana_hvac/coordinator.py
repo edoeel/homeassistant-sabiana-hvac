@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING
 
 import httpx
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
+from homeassistant.core import callback
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from . import api
@@ -20,6 +22,7 @@ from .const import (
     CONF_SHORT_JWT,
     CONF_SHORT_JWT_EXPIRE_AT,
     DOMAIN,
+    WEBSOCKET_OFFLINE_GRACE,
 )
 from .models import JWT, SabianaDevice
 from .protocol import decode_device_data
@@ -28,7 +31,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from homeassistant.config_entries import ConfigEntry
-    from homeassistant.core import HomeAssistant
+    from homeassistant.core import CALLBACK_TYPE, HomeAssistant
 
     from .websocket import (
         SabianaWebSocketManager,
@@ -333,6 +336,8 @@ class SabianaDeviceCoordinator(DataUpdateCoordinator[dict[str, SabianaDevice]]):
         self._websocket_manager = websocket_manager
         self._device_ids: frozenset[str] | None = None
         self._unsubscribe_callbacks: list[Callable[[], None]] = []
+        self._cloud_available = False
+        self._cancel_offline_timer: CALLBACK_TYPE | None = None
         self.last_fw: dict[str, str] = {}
         self.data = {}
 
@@ -344,6 +349,15 @@ class SabianaDeviceCoordinator(DataUpdateCoordinator[dict[str, SabianaDevice]]):
     def realtime_connected(self) -> bool:
         """Return whether the Socket.IO channel is up (data events arrive)."""
         return self._websocket_manager is not None and self._websocket_manager.connected
+
+    @property
+    def cloud_available(self) -> bool:
+        """Return whether the entities can be shown as available.
+
+        Like realtime_connected, but it stays true for WEBSOCKET_OFFLINE_GRACE
+        seconds after a drop. Commands must check realtime_connected instead.
+        """
+        return self._cloud_available
 
     @property
     def device_ids(self) -> frozenset[str]:
@@ -425,16 +439,40 @@ class SabianaDeviceCoordinator(DataUpdateCoordinator[dict[str, SabianaDevice]]):
         self.hass.async_create_task(self.async_request_refresh())
 
     def _handle_ws_connection_status(self, *, connected: bool) -> None:
-        """Notify the entities: without the socket the cloud is offline.
+        """Update the availability: without the socket the cloud is offline.
 
         App: isCloudOnLine follows the socket and blocks every control while
-        it is down; no REST fallback is used.
+        it is down; no REST fallback is used. Here a drop makes the entities
+        unavailable only if it outlasts WEBSOCKET_OFFLINE_GRACE.
         """
         _LOGGER.info(
             "Sabiana cloud %s",
             "online" if connected else "offline until the WebSocket reconnects",
         )
+        if connected:
+            self._stop_offline_timer()
+            self._cloud_available = True
+            self.async_update_listeners()
+        elif self._cloud_available and self._cancel_offline_timer is None:
+            self._cancel_offline_timer = async_call_later(
+                self.hass, WEBSOCKET_OFFLINE_GRACE, self._handle_offline_timeout
+            )
+
+    @callback
+    def _handle_offline_timeout(self, _now: datetime) -> None:
+        """Make the entities unavailable: the socket did not come back in time."""
+        self._cancel_offline_timer = None
+        self._cloud_available = False
+        _LOGGER.info(
+            "Sabiana cloud still offline after %ds, devices are unavailable",
+            WEBSOCKET_OFFLINE_GRACE,
+        )
         self.async_update_listeners()
+
+    def _stop_offline_timer(self) -> None:
+        if self._cancel_offline_timer is not None:
+            self._cancel_offline_timer()
+            self._cancel_offline_timer = None
 
     async def _async_update_data(self) -> dict[str, SabianaDevice]:
         """Read the device list (GET devices/getDeviceForUserV2).
@@ -492,5 +530,6 @@ class SabianaDeviceCoordinator(DataUpdateCoordinator[dict[str, SabianaDevice]]):
         for unsubscribe in self._unsubscribe_callbacks:
             unsubscribe()
         self._unsubscribe_callbacks.clear()
+        self._stop_offline_timer()
 
         await super().async_shutdown()

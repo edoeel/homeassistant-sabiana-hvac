@@ -6,7 +6,7 @@ import base64
 import json
 import logging
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, Mock, patch
 
 import httpx
@@ -14,12 +14,13 @@ import pytest
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
-from custom_components.sabiana_hvac import api
+from custom_components.sabiana_hvac import api, coordinator
 from custom_components.sabiana_hvac.const import (
     CONF_LONG_JWT,
     CONF_LONG_JWT_EXPIRE_AT,
     CONF_SHORT_JWT,
     CONF_SHORT_JWT_EXPIRE_AT,
+    WEBSOCKET_OFFLINE_GRACE,
 )
 from custom_components.sabiana_hvac.coordinator import (
     SabianaDeviceCoordinator,
@@ -35,6 +36,9 @@ from custom_components.sabiana_hvac.websocket import (
     WebSocketDeviceUpdate,
     WebSocketStatusEvent,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 NEW_SHORT_JWT_VALUE = "new_short"
 NEW_LONG_JWT_VALUE = "new_long"
@@ -804,16 +808,6 @@ class TestSabianaDeviceCoordinatorWebSocketEvents:
         """The app never reads the list on a timer."""
         assert device_coordinator.update_interval is None
 
-    def test_connection_status_updates_entities(
-        self, device_coordinator: SabianaDeviceCoordinator
-    ) -> None:
-        """Socket up/down changes availability: listeners are notified."""
-        with patch.object(device_coordinator, "async_update_listeners") as update:
-            device_coordinator._handle_ws_connection_status(connected=False)
-            device_coordinator._handle_ws_connection_status(connected=True)
-        assert update.call_count == 2  # noqa: PLR2004
-        assert device_coordinator.update_interval is None
-
     def test_realtime_connected_follows_the_socket(
         self,
         device_coordinator: SabianaDeviceCoordinator,
@@ -925,6 +919,83 @@ class TestSabianaDeviceCoordinatorWebSocketEvents:
         ):
             await device_coordinator.async_shutdown()
         unregister.assert_called_once()
+
+
+class TestCloudAvailability:
+    """Short drops of the socket do not make the entities unavailable."""
+
+    @pytest.fixture
+    def call_later(self) -> Iterator[Mock]:
+        """Replace the Home Assistant timer; it returns its cancel function."""
+        with patch.object(coordinator, "async_call_later") as mock:
+            yield mock
+
+    @pytest.fixture
+    def update(self, device_coordinator: SabianaDeviceCoordinator) -> Iterator[Mock]:
+        """Record the notifications to the entities."""
+        with patch.object(device_coordinator, "async_update_listeners") as mock:
+            yield mock
+
+    def test_no_grace_before_the_first_connection(
+        self,
+        device_coordinator: SabianaDeviceCoordinator,
+        call_later: Mock,
+    ) -> None:
+        """Unavailable from the start until the socket connects once."""
+        assert device_coordinator.cloud_available is False
+        device_coordinator._handle_ws_connection_status(connected=False)
+        assert device_coordinator.cloud_available is False
+        call_later.assert_not_called()
+
+    def test_short_drop_keeps_entities_available(
+        self,
+        device_coordinator: SabianaDeviceCoordinator,
+        call_later: Mock,
+        update: Mock,
+    ) -> None:
+        """A reconnection within the grace period cancels the timer."""
+        device_coordinator._handle_ws_connection_status(connected=True)
+        update.assert_called_once()
+        update.reset_mock()
+
+        device_coordinator._handle_ws_connection_status(connected=False)
+        assert device_coordinator.cloud_available is True
+        update.assert_not_called()
+        assert call_later.call_args.args[1] == WEBSOCKET_OFFLINE_GRACE
+
+        device_coordinator._handle_ws_connection_status(connected=True)
+        call_later.return_value.assert_called_once()
+        assert device_coordinator.cloud_available is True
+
+    def test_long_drop_makes_entities_unavailable(
+        self,
+        device_coordinator: SabianaDeviceCoordinator,
+        call_later: Mock,
+        update: Mock,
+    ) -> None:
+        """Unavailable when the timer fires, available again once reconnected."""
+        device_coordinator._handle_ws_connection_status(connected=True)
+        device_coordinator._handle_ws_connection_status(connected=False)
+        update.reset_mock()
+
+        call_later.call_args.args[2](datetime.now(UTC))
+        assert device_coordinator.cloud_available is False
+        update.assert_called_once()
+
+        device_coordinator._handle_ws_connection_status(connected=True)
+        assert device_coordinator.cloud_available is True
+
+    @pytest.mark.asyncio
+    async def test_shutdown_cancels_the_timer(
+        self,
+        device_coordinator: SabianaDeviceCoordinator,
+        call_later: Mock,
+    ) -> None:
+        """No timer survives the unload of the integration."""
+        device_coordinator._handle_ws_connection_status(connected=True)
+        device_coordinator._handle_ws_connection_status(connected=False)
+        await device_coordinator.async_shutdown()
+        call_later.return_value.assert_called_once()
 
 
 class TestSabianaTokenCoordinatorLogging:
