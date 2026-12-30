@@ -193,11 +193,12 @@ class SabianaHvacClimateEntity(ClimateEntity):
 
         As in the app: the Socket.IO channel is up (isCloudOnLine), the cloud
         reports the device connected (connectionUp) and its last frame is
-        valid (no DATA-ERROR).
+        valid (no DATA-ERROR). Unlike the app, a short drop of the channel is
+        tolerated; commands are still refused meanwhile.
         """
         device = self._cloud_device
         return (
-            self._device_coordinator.realtime_connected
+            self._device_coordinator.cloud_available
             and device is not None
             and device.controllable
         )

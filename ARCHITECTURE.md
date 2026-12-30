@@ -9,7 +9,7 @@ The integration provides cloud-based control of compatible Sabiana HVAC units by
 - authenticating against Sabiana cloud REST APIs,
 - discovering available devices,
 - maintaining real-time state through a Sabiana Socket.IO WebSocket,
-- reading the device list via REST only when the official app does (setup, reconnections, server refresh requests); while the WebSocket is down devices are unavailable, as in the app,
+- reading the device list via REST only when the official app does (setup, reconnections, server refresh requests); while the WebSocket is down commands are refused, as in the app, and devices become unavailable after a short grace period,
 - exposing each device as a Home Assistant `climate` entity,
 - translating Home Assistant climate actions into Sabiana command payloads.
 
@@ -275,9 +275,12 @@ API and network errors become `UpdateFailed`, Home Assistant's standard coordina
 - Refreshes the JWT via `token_coordinator.async_request_refresh` before each connect (important for reconnects; the app updates `socket.auth.token` after each renewal).
 - Uses `aiohttp.ThreadedResolver()` to avoid broken `aiodns`/`pycares` combinations in some HA environments.
 - Disables Socket.IO built-in reconnection; implements **exponential backoff**: 5 s initial, 60 s max, randomized by ±50 % like the app, so the backend is never flooded (the app retries every 1–5 s). The delay goes back to 5 s only after a connection lasted at least 60 s, so a server that accepts and drops at once is not hammered. A failed first connection is retried the same way.
+- Gives up on a connection attempt after 20 s, like the app (Socket.IO default). Without a limit, a server that accepts the connection but never answers holds the attempt for 5 minutes (aiohttp default), and no other attempt starts meanwhile.
 - On every reconnection after the first, re-reads the device list (app: `forceUpdateAllDevice` on `connect`), since events sent while the channel was down are lost.
-- Failed attempts read nothing via REST: while the channel is down the cloud is offline and devices are unavailable (app: `isCloudOnLine`).
+- Failed attempts read nothing via REST: while the channel is down the cloud is offline (app: `isCloudOnLine`).
+- **Grace period (differs from the app):** the cloud closes every connection after about an hour (3610 s) and reconnecting takes 3–8 s, so entities become unavailable only if the channel stays down for 15 s. There is no grace before the first successful connection.
 - Logs each disconnection with its reason, the connection duration and the expiry of the handshake JWT, to find the cause of the periodic drops.
+- Logs each failed connection with the underlying aiohttp error (HTTP status, refused connection) or the timeout, since Socket.IO reports them all as "Connection error".
 
 ### Socket.IO Events
 
@@ -312,7 +315,7 @@ When a REST read finds devices added to or removed from the account, the coordin
 
 ### No Polling
 
-There is no periodic read (`update_interval=None`), as in the app. When the WebSocket goes up or down the coordinator notifies the entities, which are unavailable and refuse commands while it is down. Each read refreshes the JWT via `token_coordinator` before calling the API.
+There is no periodic read (`update_interval=None`), as in the app. While the WebSocket is down commands are refused (`realtime_connected`); the coordinator makes the entities unavailable only after the grace period (`cloud_available`), and available again as soon as it reconnects. Each read refreshes the JWT via `token_coordinator` before calling the API.
 
 ---
 
@@ -330,7 +333,7 @@ Capabilities are read from the unit's profile and state at every update:
 - Fan modes from the unit's scale (see Command Encoding).
 - Swing modes only on units with a flap: `Stop swing`, `Horizontal`, `45 Degrees`, `Vertical`, `Swing` (positions 0–4); `Stop swing` and `Swing` on TMB units.
 - Preset `sleep` (night mode) only on models that have it.
-- Availability: unavailable while the WebSocket is down, when the cloud reports the device offline, or when its `lastData` is invalid (app: `isCloudOnLine`, `connectionUp`, `isDataValid`).
+- Availability: unavailable when the WebSocket has been down for more than 15 s, when the cloud reports the device offline, or when its `lastData` is invalid (app: `isCloudOnLine`, `connectionUp`, `isDataValid`).
 
 ### Command Execution Pipeline
 

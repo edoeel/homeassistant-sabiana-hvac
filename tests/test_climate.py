@@ -83,6 +83,7 @@ def device_coordinator() -> Mock:
     coordinator.async_add_listener = Mock(return_value=Mock())
     coordinator.async_request_refresh = AsyncMock()
     coordinator.realtime_connected = True
+    coordinator.cloud_available = True
     return coordinator
 
 
@@ -196,11 +197,12 @@ class TestAvailability:
         device_coordinator.data = {"device1": _cloud_device(**kwargs)}
         assert entity.available is False
 
-    def test_unavailable_while_socket_is_down(
+    def test_unavailable_while_cloud_is_offline(
         self, entity: SabianaHvacClimateEntity, device_coordinator: Mock
     ) -> None:
-        """App: with the socket down the cloud is offline, nothing is controllable."""
+        """The socket stayed down longer than the grace period: unavailable."""
         device_coordinator.realtime_connected = False
+        device_coordinator.cloud_available = False
         assert entity.available is False
 
     def test_unavailable_without_record(
@@ -620,8 +622,9 @@ class TestCommands:
         device_coordinator: Mock,
         send: AsyncMock,
     ) -> None:
-        """No REST fallback: commands wait for the socket, like the app."""
+        """No REST fallback: refused even while a short drop is tolerated."""
         device_coordinator.realtime_connected = False
+        assert entity.available is True
         with pytest.raises(HomeAssistantError, match="cloud is offline"):
             await entity.async_set_temperature(**{ATTR_TEMPERATURE: 21})
         send.assert_not_awaited()

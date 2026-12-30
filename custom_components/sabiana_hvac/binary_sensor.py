@@ -96,7 +96,7 @@ class SabianaActionBinarySensor(CoordinatorEntity, BinarySensorEntity):
         """Return whether the device reports valid data (as the climate entity)."""
         device = self._cloud_device
         return (
-            self.coordinator.realtime_connected
+            self.coordinator.cloud_available
             and device is not None
             and device.controllable
         )
