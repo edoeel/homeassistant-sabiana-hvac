@@ -10,6 +10,8 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
+import aiohttp
+import engineio
 import pytest
 import socketio
 
@@ -35,6 +37,21 @@ def no_jitter() -> Iterator[None]:
     """Make the reconnection delays deterministic."""
     with patch.object(websocket.random, "uniform", return_value=1.0):
         yield
+
+
+def _library_error(cause: Exception) -> Exception:
+    """Wrap an aiohttp error as engineio and then socketio do."""
+    try:
+        try:
+            try:
+                raise cause
+            except aiohttp.ClientError:
+                msg = "Connection error"
+                raise engineio.exceptions.ConnectionError(msg)  # noqa: B904
+        except engineio.exceptions.ConnectionError as err:
+            raise socketio.exceptions.ConnectionError(err.args[0]) from err
+    except socketio.exceptions.ConnectionError as err:
+        return err
 
 
 class FakeAsyncClient:
@@ -163,7 +180,7 @@ class TestConnect:
 
     @pytest.mark.asyncio
     async def test_unanswered_connect_times_out_and_is_retried(
-        self, manager: SabianaWebSocketManager
+        self, manager: SabianaWebSocketManager, caplog: pytest.LogCaptureFixture
     ) -> None:
         """A server that never answers does not block the next attempts."""
 
@@ -178,10 +195,50 @@ class TestConnect:
             assert await manager.async_connect() is False
         schedule.assert_called_once()
         assert manager.connected is False
+        assert "no answer within 0.01s" in caplog.text
 
         hung = _client()
         assert await manager.async_connect() is True
         hung.disconnect.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("error", "expected"),
+        [
+            (
+                _library_error(
+                    aiohttp.WSServerHandshakeError(
+                        Mock(real_url=WEBSOCKET_URL),
+                        (),
+                        status=503,
+                        message="Invalid response status",
+                    )
+                ),
+                "WSServerHandshakeError: 503, message='Invalid response status'",
+            ),
+            (
+                _library_error(aiohttp.ClientConnectionError("refused")),
+                "ClientConnectionError: refused",
+            ),
+            (
+                socketio.exceptions.ConnectionError("namespace refused"),
+                "ConnectionError: namespace refused",
+            ),
+        ],
+    )
+    async def test_failed_connect_logs_the_real_cause(
+        self,
+        manager: SabianaWebSocketManager,
+        caplog: pytest.LogCaptureFixture,
+        error: Exception,
+        expected: str,
+    ) -> None:
+        """The aiohttp error hidden by the library is logged, never the token."""
+        FakeAsyncClient.connect_side_effects = [error]
+        with patch.object(manager, "_schedule_reconnect"):
+            assert await manager.async_connect() is False
+        assert f"Failed to connect to Sabiana WebSocket: {expected}" in caplog.text
+        assert "short-token" not in caplog.text
 
 
 class TestReconnect:

@@ -35,6 +35,20 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 
+def _describe_connection_error(err: BaseException) -> str:
+    """Return the type and text of the error behind a failed connection.
+
+    Socket.IO reports any failure as "Connection error": the aiohttp error with
+    the reason (HTTP status, refused connection) is only in the exception chain.
+    """
+    while not isinstance(err, aiohttp.ClientError):
+        cause = err.__cause__ or err.__context__
+        if cause is None:
+            break
+        err = cause
+    return f"{type(err).__name__}: {err}"
+
+
 @dataclass
 class WebSocketDeviceUpdate:
     """A "data" event: the new lastData frame of a device.
@@ -252,8 +266,17 @@ class SabianaWebSocketManager:
                 _LOGGER.debug("WebSocket reconnected, re-reading the device list")
                 self._trigger_refresh_callbacks()
 
-        except (socketio.exceptions.ConnectionError, TimeoutError, OSError) as err:
-            _LOGGER.warning("Failed to connect to Sabiana WebSocket: %s", err)
+        except TimeoutError:
+            _LOGGER.warning(
+                "Failed to connect to Sabiana WebSocket: no answer within %ss",
+                WEBSOCKET_CONNECT_TIMEOUT,
+            )
+            self._connected = False
+        except (socketio.exceptions.ConnectionError, OSError) as err:
+            _LOGGER.warning(
+                "Failed to connect to Sabiana WebSocket: %s",
+                _describe_connection_error(err),
+            )
             self._connected = False
         except Exception:
             _LOGGER.exception("Unexpected error connecting to Sabiana WebSocket")

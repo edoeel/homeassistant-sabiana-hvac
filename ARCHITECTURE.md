@@ -279,6 +279,7 @@ API and network errors become `UpdateFailed`, Home Assistant's standard coordina
 - On every reconnection after the first, re-reads the device list (app: `forceUpdateAllDevice` on `connect`), since events sent while the channel was down are lost.
 - Failed attempts read nothing via REST: while the channel is down the cloud is offline and devices are unavailable (app: `isCloudOnLine`).
 - Logs each disconnection with its reason, the connection duration and the expiry of the handshake JWT, to find the cause of the periodic drops.
+- Logs each failed connection with the underlying aiohttp error (HTTP status, refused connection) or the timeout, since Socket.IO reports them all as "Connection error".
 
 ### Socket.IO Events
 
