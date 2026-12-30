@@ -2,6 +2,7 @@
 
 """Tests for the Sabiana Socket.IO manager."""
 
+import asyncio
 import logging
 import time
 from contextlib import contextmanager
@@ -159,6 +160,28 @@ class TestConnect:
             await manager._reconnect_task
         assert manager.connected is True
         assert len(FakeAsyncClient.instances) == 2  # noqa: PLR2004
+
+    @pytest.mark.asyncio
+    async def test_unanswered_connect_times_out_and_is_retried(
+        self, manager: SabianaWebSocketManager
+    ) -> None:
+        """A server that never answers does not block the next attempts."""
+
+        async def hang(*_args: object, **_kwargs: object) -> None:
+            await asyncio.Event().wait()
+
+        with (
+            patch.object(websocket, "WEBSOCKET_CONNECT_TIMEOUT", 0.01),
+            patch.object(FakeAsyncClient, "_connect", hang),
+            patch.object(manager, "_schedule_reconnect") as schedule,
+        ):
+            assert await manager.async_connect() is False
+        schedule.assert_called_once()
+        assert manager.connected is False
+
+        hung = _client()
+        assert await manager.async_connect() is True
+        hung.disconnect.assert_awaited_once()
 
 
 class TestReconnect:

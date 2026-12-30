@@ -17,6 +17,7 @@ import aiohttp
 import socketio
 
 from .const import (
+    WEBSOCKET_CONNECT_TIMEOUT,
     WEBSOCKET_MAX_RECONNECT_DELAY,
     WEBSOCKET_RECONNECT_DELAY,
     WEBSOCKET_RECONNECT_JITTER,
@@ -231,11 +232,12 @@ class SabianaWebSocketManager:
 
             _LOGGER.debug("Connecting to Sabiana WebSocket at %s", WEBSOCKET_URL)
 
-            await self._sio.connect(
-                WEBSOCKET_URL,
-                auth={"token": jwt.token},
-                transports=["websocket", "polling"],
-            )
+            async with asyncio.timeout(WEBSOCKET_CONNECT_TIMEOUT):
+                await self._sio.connect(
+                    WEBSOCKET_URL,
+                    auth={"token": jwt.token},
+                    transports=["websocket", "polling"],
+                )
 
             self._connected = True
             self._connected_at = time.monotonic()

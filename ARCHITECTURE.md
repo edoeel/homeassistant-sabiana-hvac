@@ -275,6 +275,7 @@ API and network errors become `UpdateFailed`, Home Assistant's standard coordina
 - Refreshes the JWT via `token_coordinator.async_request_refresh` before each connect (important for reconnects; the app updates `socket.auth.token` after each renewal).
 - Uses `aiohttp.ThreadedResolver()` to avoid broken `aiodns`/`pycares` combinations in some HA environments.
 - Disables Socket.IO built-in reconnection; implements **exponential backoff**: 5 s initial, 60 s max, randomized by ±50 % like the app, so the backend is never flooded (the app retries every 1–5 s). The delay goes back to 5 s only after a connection lasted at least 60 s, so a server that accepts and drops at once is not hammered. A failed first connection is retried the same way.
+- Gives up on a connection attempt after 20 s, like the app (Socket.IO default). Without a limit, a server that accepts the connection but never answers holds the attempt for 5 minutes (aiohttp default), and no other attempt starts meanwhile.
 - On every reconnection after the first, re-reads the device list (app: `forceUpdateAllDevice` on `connect`), since events sent while the channel was down are lost.
 - Failed attempts read nothing via REST: while the channel is down the cloud is offline and devices are unavailable (app: `isCloudOnLine`).
 - Logs each disconnection with its reason, the connection duration and the expiry of the handshake JWT, to find the cause of the periodic drops.

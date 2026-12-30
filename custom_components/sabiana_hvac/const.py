@@ -23,6 +23,10 @@ WEBSOCKET_RECONNECT_JITTER = 0.5  # Delay randomized by +/-50%, as in the app
 # The delay goes back to the initial value only after a connection lasted this
 # long, so a server that accepts and drops at once is not hammered.
 WEBSOCKET_STABLE_CONNECTION = 60
+# Seconds allowed to one connection attempt, as in the app (Socket.IO default).
+# aiohttp would wait 5 minutes for a server that accepts the connection but
+# never answers the handshake.
+WEBSOCKET_CONNECT_TIMEOUT = 20
 
 ERROR_INVALID_AUTH = "invalid_auth"
 ERROR_CANNOT_CONNECT = "cannot_connect"
