@@ -999,17 +999,17 @@ class TestCloudAvailability:
 
 
 class TestSabianaTokenCoordinatorLogging:
-    """Secrets stay out of the logs."""
+    """Secrets and the account email stay out of the logs."""
 
     @pytest.mark.asyncio
-    async def test_debug_log_redacts_password_and_tokens(
+    async def test_debug_log_redacts_credentials_and_tokens(
         self,
         mock_hass: Mock,
         mock_session: Mock,
         mock_config_entry: Mock,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        """The config entry dump hides password and JWTs, keeps the rest."""
+        """The config entry dump hides email, password and JWTs, keeps the rest."""
         caplog.set_level(logging.DEBUG)
         coordinator = SabianaTokenCoordinator(
             mock_hass, mock_session, mock_config_entry
@@ -1018,7 +1018,29 @@ class TestSabianaTokenCoordinatorLogging:
 
         data = mock_config_entry.data
         assert "Config entry data" in caplog.text
-        for secret in (data[CONF_PASSWORD], data[CONF_SHORT_JWT], data[CONF_LONG_JWT]):
-            assert secret not in caplog.text
-        assert data[CONF_EMAIL] in caplog.text
-        assert "**REDACTED**" in caplog.text
+        for key in (CONF_EMAIL, CONF_PASSWORD, CONF_SHORT_JWT, CONF_LONG_JWT):
+            assert data[key] not in caplog.text
+            assert f"'{key}': '**REDACTED**'" in caplog.text
+        assert str(data[CONF_SHORT_JWT_EXPIRE_AT]) in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_reauth_log_does_not_contain_email(
+        self,
+        mock_hass: Mock,
+        mock_session: Mock,
+        mock_config_entry: Mock,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """The automatic re-authentication is logged without the email."""
+        caplog.set_level(logging.DEBUG)
+        token_coordinator = SabianaTokenCoordinator(
+            mock_hass, mock_session, mock_config_entry
+        )
+        jwt = JWT(token=NEW_SHORT_JWT_VALUE, expire_at=datetime.now(UTC))
+        with patch.object(
+            api, "async_authenticate", AsyncMock(return_value=(jwt, jwt))
+        ):
+            await token_coordinator._async_reauth()
+
+        assert "Performing automatic re-authentication" in caplog.text
+        assert mock_config_entry.data[CONF_EMAIL] not in caplog.text

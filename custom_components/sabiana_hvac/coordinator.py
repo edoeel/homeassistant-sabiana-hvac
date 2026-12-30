@@ -42,8 +42,8 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-# Secrets never written to the logs
-_REDACTED_KEYS = frozenset({CONF_PASSWORD, CONF_SHORT_JWT, CONF_LONG_JWT})
+# Secrets and personal data never written to the logs
+_REDACTED_KEYS = frozenset({CONF_EMAIL, CONF_PASSWORD, CONF_SHORT_JWT, CONF_LONG_JWT})
 
 
 class SabianaTokenCoordinator(DataUpdateCoordinator[str]):
@@ -192,7 +192,7 @@ class SabianaTokenCoordinator(DataUpdateCoordinator[str]):
             raise UpdateFailed(error_msg)
 
         try:
-            _LOGGER.info("Performing automatic re-authentication with email: %s", email)
+            _LOGGER.info("Performing automatic re-authentication")
             short_jwt, long_jwt = await api.async_authenticate(
                 self.session,
                 email,
